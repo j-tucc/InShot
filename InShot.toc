@@ -1,0 +1,15 @@
+## Interface: 16001
+## Title: InShot
+## Notes: Marks nameplates and the target frame with whether each unit is within your ranged shot range.
+## Version: 0.1.0
+## IconTexture: Interface\Icons\INV_Weapon_Bow_07
+## SavedVariables: InShotDB
+
+Locales.lua
+Core.lua
+Range.lua
+Filter.lua
+Marker.lua
+Nameplates.lua
+TargetFrame.lua
+Settings.lua
