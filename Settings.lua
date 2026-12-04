@@ -55,6 +55,8 @@ function SettingsPanel:Register()
 	Settings.CreateDropdown(category, AddSetting("style", Settings.VarType.Number, L.MARKER_STYLE), DropdownOptions({
 		{ ns.STYLE_ICON, L.STYLE_ICON, L.STYLE_ICON_TOOLTIP },
 		{ ns.STYLE_CROSSHAIR, L.STYLE_CROSSHAIR, L.STYLE_CROSSHAIR_TOOLTIP },
+		{ ns.STYLE_CROSSHAIR_TINT, L.STYLE_CROSSHAIR_TINT, L.STYLE_CROSSHAIR_TINT_TOOLTIP },
+		{ ns.STYLE_ORB, L.STYLE_ORB, L.STYLE_ORB_TOOLTIP },
 	}), L.MARKER_STYLE_TOOLTIP)
 
 	Settings.CreateDropdown(category, AddSetting("position", Settings.VarType.Number, L.POSITION), DropdownOptions({

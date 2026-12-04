@@ -6,7 +6,13 @@ InShot puts a small marker above enemy nameplates and on the target frame portra
 
 ## Features
 
-- **Marker on nameplates and the target frame.** It is drawn with the game's own art, either your shot's spell icon in a round frame or the game's targeting-cursor crosshair.
+- **Marker on nameplates and the target frame**, drawn with the game's own art. There are four styles:
+  - **Shot Icon:** your shot's spell icon in a round frame
+  - **Crosshair:** the game's targeting cursor, greyed out when out of range
+  - **Tinted Crosshair:** a desaturated crosshair coloured by distance
+  - **Gradient Orb:** the round frame filled with a vertical gradient coloured by distance
+
+  "Coloured by distance" means red out of range, shading through orange to yellow over the last 5 yards, and green in range.
 - **Three states:**
   - in range: normal colours
   - out of range: tinted red
@@ -43,11 +49,12 @@ The range comes from the game's own spell data, so talents that extend it are in
 WoW: Forever runs on a modern engine that restricts what addons may learn about other units. Some unit APIs return *secret values* that addon code cannot compare. InShot checks what the client allows at runtime:
 
 1. **Exact distance.** If the client reports a unit's position or distance to addons, the ring is exact.
-2. **Range-check ladder.** Otherwise InShot brackets the unit's distance with the game's yes/no range checks:
-   - spells you know, which work in combat
-   - items with known ranges and the interact distances, which are only used out of combat
-   
-   Between two steps, it slides the estimate using your own movement speed, so the ring fills smoothly instead of jumping.
+2. **Range checks plus your own position.** WoW: Forever reports only the player's position to addons, and range checks only answer yes/no:
+   - Range checks come from spells you know and from items with known ranges, which work in and out of combat on Forever. Together they cover 10 to 45 yards in 5-yard steps.
+   - Each time a unit crosses one of those steps, InShot notes where you were standing at that moment. A few crossings are enough to place the unit.
+   - From then on, the ring follows your real distance to it. It moves the right way when you walk in, back off or strafe, and it's always kept within what the range checks currently say.
+   - If a unit crosses steps faster than your own movement explains, for example when it charges you, InShot carries its closing speed forward between steps.
+   - The ring eases between readings every frame.
 3. If neither is available, the ring is not shown. The in/out-of-range marker always works.
 
 ## Installing

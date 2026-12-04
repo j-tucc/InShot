@@ -5,8 +5,11 @@ local _, ns = ...
 local Marker = {}
 ns.Marker = Marker
 
+local min, abs = math.min, math.abs
+
 local BASE_SIZE = 16
 local RING_SCALE = 1.9
+local EASE_RATE = 14 -- how quickly the ring and distance colours catch up with a new reading (per second)
 
 -- First atlas in each list that exists on this client is used.
 local ATLAS = {
@@ -38,12 +41,50 @@ local function SetAtlasOrHide(texture, key)
 	return name ~= nil
 end
 
--- Colours. Out of range uses the same red the action bars use.
-local COLOR_IN = { 1, 1, 1 }
-local COLOR_OUT = { 0.85, 0.15, 0.15 }
-local COLOR_CLOSE = { 1, 0.55, 0.1 }
+-- Tints for the Shot Icon and Crosshair styles. Out of range uses the same red the action bars use.
+local TINT_IN = { 1, 1, 1 }
+local TINT_OUT = { 0.85, 0.15, 0.15 }
+local TINT_CLOSE = { 1, 0.55, 0.1 }
+
+-- Distance colours for the Tinted Crosshair and Gradient Orb styles: red out of range, shading
+-- to yellow over the approach ring's last 5 yards, green in range, orange inside the minimum range.
+local DIST_RED = { 0.95, 0.18, 0.12 }
+local DIST_YELLOW = { 1, 0.85, 0.1 }
+local DIST_GREEN = { 0.3, 0.95, 0.3 }
+local DIST_CLOSE = { 1, 0.5, 0.05 }
+
+local function DistanceColor(state, approach)
+	local c
+	if state == ns.STATE_IN then
+		c = DIST_GREEN
+	elseif state == ns.STATE_CLOSE then
+		c = DIST_CLOSE
+	elseif not approach then
+		c = DIST_RED
+	else
+		local a, b = DIST_RED, DIST_YELLOW
+		return a[1] + (b[1] - a[1]) * approach, a[2] + (b[2] - a[2]) * approach, a[3] + (b[3] - a[3]) * approach
+	end
+	return c[1], c[2], c[3]
+end
+
+local function UsesDistanceColor(style)
+	return style == ns.STYLE_CROSSHAIR_TINT or style == ns.STYLE_ORB
+end
 
 local MarkerMixin = {}
+
+-- Eases the approach value towards the latest reading every frame, so 20-per-second range
+-- readings turn into continuous motion of the ring and the distance colours.
+local function Ease(self, elapsed)
+	local goal, value = self.goal, self.value
+	if not goal or value == goal then return end
+	value = value + (goal - value) * min(1, elapsed * EASE_RATE)
+	if abs(goal - value) < 0.002 then value = goal end
+	self.value = value
+	if self.Ring:IsShown() then self.Ring:SetRadialProgressBarPercent(value) end
+	if self.distanceColor then self:ApplyDistanceColor() end
+end
 
 function Marker.Create(parent, baseSize)
 	local f = CreateFrame("Frame", nil, parent)
@@ -63,21 +104,27 @@ function Marker.Create(parent, baseSize)
 	f.RingBack:Hide()
 	f.Ring:Hide()
 
-	-- Shot icon style.
+	-- Shot Icon style: the spell icon in a round frame.
 	f.Icon = f:CreateTexture(nil, "ARTWORK")
 	f.Icon:SetAllPoints()
+	-- Gradient Orb style: the same round frame filled with a vertical gradient.
+	f.Orb = f:CreateTexture(nil, "ARTWORK")
+	f.Orb:SetAllPoints()
+	f.Orb:SetTexture("Interface\\Buttons\\WHITE8x8")
+	f.orbTop, f.orbBottom = CreateColor(1, 1, 1, 1), CreateColor(1, 1, 1, 1)
 	local maskName = Atlas("iconMask")
 	if maskName then
 		f.IconMask = f:CreateMaskTexture()
 		f.IconMask:SetAtlas(maskName)
-		f.IconMask:SetAllPoints(f.Icon)
+		f.IconMask:SetAllPoints(f)
 		f.Icon:AddMaskTexture(f.IconMask)
+		f.Orb:AddMaskTexture(f.IconMask)
 	end
 	f.IconBorder = f:CreateTexture(nil, "OVERLAY")
 	f.IconBorder:SetPoint("CENTER")
 	f.hasIconBorder = SetAtlasOrHide(f.IconBorder, "iconBorder")
 
-	-- Crosshair style.
+	-- Crosshair styles.
 	f.Cross = f:CreateTexture(nil, "ARTWORK")
 	f.Cross:SetPoint("CENTER")
 
@@ -89,6 +136,7 @@ function Marker.Create(parent, baseSize)
 	grow:SetDuration(0.25)
 	grow:SetSmoothing("OUT")
 
+	f:SetScript("OnUpdate", Ease)
 	f:ApplySettings()
 	return f
 end
@@ -96,22 +144,31 @@ end
 function MarkerMixin:ApplySettings()
 	local db = ns.db
 	local size = self.baseSize
+	local style = db and db.style or ns.STYLE_ICON
+	self.style = style
+	self.distanceColor = UsesDistanceColor(style)
 	self:SetScale(db and db.scale or 1)
-	self.style = db and db.style or ns.STYLE_ICON
 
 	local ringSize = size * RING_SCALE
 	self.RingBack:SetSize(ringSize, ringSize)
 	self.Ring:SetSize(ringSize, ringSize)
 
-	local isIcon = self.style == ns.STYLE_ICON
-	self.Icon:SetShown(isIcon)
-	self.IconBorder:SetShown(isIcon and self.hasIconBorder)
-	self.Cross:SetShown(not isIcon)
-	if isIcon then
+	local round = style == ns.STYLE_ICON or style == ns.STYLE_ORB
+	local cross = style == ns.STYLE_CROSSHAIR or style == ns.STYLE_CROSSHAIR_TINT
+	self.Icon:SetShown(style == ns.STYLE_ICON)
+	self.Orb:SetShown(style == ns.STYLE_ORB)
+	self.IconBorder:SetShown(round and self.hasIconBorder)
+	self.Cross:SetShown(cross)
+
+	self.IconBorder:SetSize(size * 1.45, size * 1.45)
+	self.IconBorder:SetDesaturated(false)
+	self.IconBorder:SetVertexColor(1, 1, 1)
+	self.Cross:SetSize(size * 1.5, size * 1.5)
+	self.Cross:SetDesaturated(style == ns.STYLE_CROSSHAIR_TINT)
+	if style == ns.STYLE_ICON then
 		self.Icon:SetTexture(ns.Range.icon or 136243) -- question mark until the shot is known
-		self.IconBorder:SetSize(size * 1.45, size * 1.45)
-	else
-		self.Cross:SetSize(size * 1.5, size * 1.5)
+	elseif style == ns.STYLE_CROSSHAIR_TINT then
+		SetAtlasOrHide(self.Cross, "crossIn")
 	end
 	self.state = nil -- force the next Render to restyle
 end
@@ -121,16 +178,32 @@ function MarkerMixin:ResetMemo()
 	self.state = nil
 end
 
-function MarkerMixin:SetLook(state)
-	local color = state == ns.STATE_IN and COLOR_IN or state == ns.STATE_CLOSE and COLOR_CLOSE or COLOR_OUT
-	if self.style == ns.STYLE_ICON then
-		self.Icon:SetDesaturated(state ~= ns.STATE_IN)
-		self.Icon:SetVertexColor(color[1], color[2], color[3])
-		self.IconBorder:SetDesaturated(state ~= ns.STATE_IN)
-		self.IconBorder:SetVertexColor(color[1], color[2], color[3])
+function MarkerMixin:ApplyDistanceColor()
+	local r, g, b = DistanceColor(self.state, self.value)
+	if self.style == ns.STYLE_CROSSHAIR_TINT then
+		self.Cross:SetVertexColor(r, g, b)
 	else
+		-- Lighter at the top, darker at the bottom.
+		self.orbTop:SetRGBA(r + (1 - r) * 0.35, g + (1 - g) * 0.35, b + (1 - b) * 0.35, 1)
+		self.orbBottom:SetRGBA(r * 0.45, g * 0.45, b * 0.45, 1)
+		self.Orb:SetGradient("VERTICAL", self.orbBottom, self.orbTop)
+	end
+end
+
+function MarkerMixin:SetLook(state)
+	local style = self.style
+	if style == ns.STYLE_ICON then
+		local tint = state == ns.STATE_IN and TINT_IN or state == ns.STATE_CLOSE and TINT_CLOSE or TINT_OUT
+		self.Icon:SetDesaturated(state ~= ns.STATE_IN)
+		self.Icon:SetVertexColor(tint[1], tint[2], tint[3])
+		self.IconBorder:SetDesaturated(state ~= ns.STATE_IN)
+		self.IconBorder:SetVertexColor(tint[1], tint[2], tint[3])
+	elseif style == ns.STYLE_CROSSHAIR then
+		local tint = state == ns.STATE_IN and TINT_IN or state == ns.STATE_CLOSE and TINT_CLOSE or TINT_OUT
 		SetAtlasOrHide(self.Cross, state == ns.STATE_IN and "crossIn" or "crossOut")
-		self.Cross:SetVertexColor(color[1], color[2], color[3])
+		self.Cross:SetVertexColor(tint[1], tint[2], tint[3])
+	else
+		self:ApplyDistanceColor()
 	end
 	self:SetAlpha(state == ns.STATE_IN and 1 or 0.85)
 end
@@ -138,21 +211,35 @@ end
 -- state: ns.STATE_* or nil to hide. progress: 0..1 approach progress, or nil.
 function MarkerMixin:Render(state, progress)
 	local db = ns.db
-	local showRing = state == ns.STATE_OUT and progress ~= nil and db.approachRing and self.hasRing
+	local near = state == ns.STATE_OUT and progress ~= nil
+	local showRing = near and db.approachRing and self.hasRing
 	if state == nil or (state ~= ns.STATE_IN and not db.showOutOfRange and not showRing) then
 		self:Hide()
 		self.state = nil
+		self.goal, self.value = nil, nil
 		return
+	end
+
+	-- The eased approach value drives both the ring fill and the distance colours.
+	if near then
+		if self.goal == nil or not self:IsShown() then
+			self.value = progress -- appearing: start at the reading instead of sweeping up from empty
+		end
+		self.goal = progress
+	else
+		self.goal, self.value = nil, nil
 	end
 
 	if state ~= self.state then
 		if state == ns.STATE_IN and self.state ~= nil and self:IsShown() then self.Pop:Restart() end
-		self:SetLook(state)
 		self.state = state
+		self:SetLook(state)
+	elseif self.distanceColor then
+		self:ApplyDistanceColor()
 	end
 
 	if showRing then
-		self.Ring:SetRadialProgressBarPercent(progress)
+		if not self.Ring:IsShown() then self.Ring:SetRadialProgressBarPercent(self.value) end
 		self.Ring:Show()
 		self.RingBack:Show()
 	else

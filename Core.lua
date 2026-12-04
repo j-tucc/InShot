@@ -10,6 +10,8 @@ ns.SHOW_NONE = 5
 
 ns.STYLE_ICON = 1
 ns.STYLE_CROSSHAIR = 2
+ns.STYLE_CROSSHAIR_TINT = 3
+ns.STYLE_ORB = 4
 
 ns.POS_LEFT = 1
 ns.POS_RIGHT = 2
@@ -60,16 +62,17 @@ end)
 ---------------------------------------------------------------------------
 -- Update loop
 ---------------------------------------------------------------------------
-local UPDATE_INTERVAL = 0.1
+-- Range checks run 20 times a second; the approach ring eases between readings every frame.
+local UPDATE_INTERVAL = 0.05
 local elapsed = 0
 
 local function OnUpdate(_, dt)
 	elapsed = elapsed + dt
 	if elapsed < UPDATE_INTERVAL then return end
-	local step = elapsed
 	elapsed = 0
-	ns.Nameplates:Update(step)
-	ns.TargetMarker:Update(step)
+	ns.Range:BeginTick()
+	ns.Nameplates:Update()
+	ns.TargetMarker:Update()
 end
 
 -- Re-applies settings to every marker and redraws them straight away.

@@ -87,7 +87,7 @@ function Nameplates:Refresh()
 	end
 end
 
-function Nameplates:Update(dt)
+function Nameplates:Update()
 	if not initialized then return end
 	local db = ns.db
 	local mode = db.showOn
@@ -98,7 +98,7 @@ function Nameplates:Update(dt)
 		if unitFrame and mode ~= ns.SHOW_NONE
 			and ns.Filter:ShouldShow(unit, marker.plate == targetPlate, mode)
 			and Place(marker, unitFrame, db.position) then
-			local state, progress = ns.Range:Evaluate(unit, marker.memo, dt)
+			local state, progress = ns.Range:Evaluate(unit, marker.memo)
 			marker:Render(state, progress)
 			shown = state ~= nil
 		end
