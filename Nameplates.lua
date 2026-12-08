@@ -4,6 +4,10 @@ local _, ns = ...
 local Nameplates = {}
 ns.Nameplates = Nameplates
 
+-- Who gets a marker changes slowly (combat, quests, reaction), so that is decided 10 times a
+-- second; range and the approach ring still update every frame.
+local FILTER_INTERVAL = 0.1
+
 local active = {}          -- nameplate unit token -> marker
 local markerForPlate = {}  -- nameplate base frame -> marker (plates are reused, so are markers)
 local initialized = false
@@ -24,6 +28,7 @@ local function Attach(unit)
 	end
 	marker.plate = plate
 	marker.anchor, marker.anchorMode = nil, nil
+	marker.filterAt = nil
 	marker:ResetMemo()
 	active[unit] = marker
 end
@@ -84,6 +89,7 @@ function Nameplates:Refresh()
 	for _, marker in pairs(markerForPlate) do
 		marker:ApplySettings()
 		marker.anchor = nil
+		marker.filterAt = nil
 	end
 end
 
@@ -91,13 +97,19 @@ function Nameplates:Update()
 	if not initialized then return end
 	local db = ns.db
 	local mode = db.showOn
+	-- Melee mode marks only the target, whatever Show On says (None still means none).
+	if mode ~= ns.SHOW_NONE and ns.Range:MeleeMode() then mode = ns.SHOW_TARGET end
+	local now = GetTime()
 	local targetPlate = UnitExists("target") and GetPlate("target") or nil
 	for unit, marker in pairs(active) do
 		local unitFrame = marker.plate.UnitFrame
+		local isTarget = marker.plate == targetPlate
+		if not marker.filterAt or now - marker.filterAt >= FILTER_INTERVAL or isTarget ~= marker.wasTarget then
+			marker.wanted = mode ~= ns.SHOW_NONE and ns.Filter:ShouldShow(unit, isTarget, mode)
+			marker.filterAt, marker.wasTarget = now, isTarget
+		end
 		local shown = false
-		if unitFrame and mode ~= ns.SHOW_NONE
-			and ns.Filter:ShouldShow(unit, marker.plate == targetPlate, mode)
-			and Place(marker, unitFrame, db.position) then
+		if unitFrame and marker.wanted and Place(marker, unitFrame, db.position) then
 			local state, progress = ns.Range:Evaluate(unit, marker.memo)
 			marker:Render(state, progress)
 			shown = state ~= nil

@@ -43,6 +43,13 @@ local CLASS_FALLBACK = {
 	WARLOCK = 686,  -- Shadow Bolt
 }
 
+-- Melee classes that can still throw or shoot. Melee mode uses these abilities, learned at level 1,
+-- to tell when the target is in melee range; Attack is the fallback.
+local MELEE_SPELLS = {
+	WARRIOR = { 78, 6603 },  -- Heroic Strike, Attack
+	ROGUE = { 1752, 6603 },  -- Sinister Strike, Attack
+}
+
 local RANGED_SLOTS = { INVSLOT_RANGED or 18, INVSLOT_MAINHAND or 16, INVSLOT_OFFHAND or 17 }
 
 -- Items whose use effect has a fixed range. The game's item range check then works as an extra
@@ -91,6 +98,88 @@ local function FindShotSpell()
 	return CLASS_FALLBACK[class]
 end
 
+---------------------------------------------------------------------------
+-- Ammo
+---------------------------------------------------------------------------
+-- Bows, guns and crossbows fire ammunition from the ammo slot. Wands don't use any, and a
+-- thrown weapon is its own projectile.
+local PROJECTILE_CLASS = Enum.ItemClass and Enum.ItemClass.Projectile or 6
+local ARROW, BULLET = 2, 3
+local AMMO_FOR_WEAPON = { [2] = ARROW, [18] = ARROW, [3] = BULLET } -- Bow, Crossbow, Gun
+local AMMO_SLOT = INVSLOT_AMMO or 0
+-- Icons for the warning when the slot holds nothing usable: Rough Arrow and Light Shot.
+local AMMO_ICON_ITEM = { [ARROW] = 2512, [BULLET] = 2516 }
+local AMMO_ICON_FILE = { [ARROW] = "Interface\\Icons\\INV_Ammo_Arrow_01", [BULLET] = "Interface\\Icons\\INV_Ammo_Bullet_01" }
+
+-- The kind of ammo the equipped ranged weapon fires, or nil if it doesn't use any.
+local function AmmoKind()
+	local itemID = GetInventoryItemID("player", INVSLOT_RANGED or 18)
+	if not itemID or not GetItemInfoInstant then return nil end
+	local _, _, _, _, _, classID, subclassID = GetItemInfoInstant(itemID)
+	if classID == WEAPON_CLASS then return AMMO_FOR_WEAPON[subclassID] end
+end
+
+local function AmmoIcon(kind)
+	local icon = GetItemInfoInstant and select(5, GetItemInfoInstant(AMMO_ICON_ITEM[kind]))
+	return icon or AMMO_ICON_FILE[kind]
+end
+
+-- The game decides whether ammo matters at all: some rule sets don't use it, and the character
+-- sheet hides the ammo slot for characters that don't need one.
+local function GameUsesAmmo()
+	if C_PaperDollInfo and C_PaperDollInfo.AmmoNeeded then
+		local needed = C_PaperDollInfo.AmmoNeeded()
+		if needed == false then return false end
+	end
+	if UnitUsesAmmo then
+		local uses = UnitUsesAmmo("player")
+		if uses == false then return false end
+	end
+	return true
+end
+
+-- Sets self.ammo to nil when the shot has ammo to fire (or doesn't use any), "none" when the
+-- ammo slot is empty or used up, or "wrong" when it holds the other kind (arrows for a gun,
+-- bullets for a bow). self.ammoIcon is the ammo to show in the warning.
+function Range:CheckAmmo()
+	local status, icon
+	local kind = self.ammoKind
+	if kind and GameUsesAmmo() then
+		local id = GetInventoryItemID("player", AMMO_SLOT)
+		if not id then
+			status = "none"
+		else
+			local _, _, _, _, _, classID, subclassID = GetItemInfoInstant(id)
+			if classID == PROJECTILE_CLASS and (subclassID == ARROW or subclassID == BULLET) and subclassID ~= kind then
+				status = "wrong"
+			else
+				local count = GetInventoryItemCount("player", AMMO_SLOT)
+				if not issecret(count) and count and count <= 0 then
+					status = "none"
+					icon = GetInventoryItemTexture("player", AMMO_SLOT)
+				end
+			end
+		end
+		if status and not icon then icon = AmmoIcon(kind) end
+	end
+	self.ammo, self.ammoIcon = status, icon
+end
+
+Range.GameUsesAmmo = GameUsesAmmo
+Range.PROJECTILE_CLASS, Range.ARROW, Range.BULLET = PROJECTILE_CLASS, ARROW, BULLET
+
+-- One line for /inshot status, or nil if the shot doesn't use ammo.
+function Range:DescribeAmmo()
+	local kind = self.ammoKind
+	if not kind then return nil end
+	local L = ns.L
+	local state = self.ammo == "none" and L.AMMO_NONE or self.ammo == "wrong" and L.AMMO_WRONG
+		or GameUsesAmmo() and L.AMMO_OK or L.AMMO_NOT_USED
+	local total = ns.Ammo and ns.Ammo.total
+	if total then state = state .. ", " .. L.AMMO_IN_BAGS:format(total) end
+	return L.STATUS_AMMO:format(kind == ARROW and L.AMMO_ARROWS or L.AMMO_BULLETS, state)
+end
+
 function Range:Update()
 	local spellID = FindShotSpell()
 	local info = spellID and GetSpellInfo(spellID)
@@ -103,6 +192,12 @@ function Range:Update()
 	else
 		self.spellID, self.spellName, self.icon, self.minRange, self.maxRange = nil, nil, nil, nil, nil
 	end
+	local _, class = UnitClass("player")
+	self.meleeSpells = MELEE_SPELLS[class]
+	-- With a bow, gun or crossbow equipped the shot is always Auto Shot or that weapon's Shoot.
+	self.ammoKind = self.spellID and AmmoKind() or nil
+	self:CheckAmmo()
+	if ns.Ammo then ns.Ammo:Queue() end
 	self:BuildLadder()
 	ns.Refresh()
 end
@@ -210,14 +305,25 @@ local function RunStep(step, unit)
 		return ToBool(IsSpellInRange(step.spell, unit))
 	end
 	if step.items then
-		if step.item then return ToBool(IsItemInRange(step.item, unit)) end
-		for _, id in ipairs(step.items) do
-			local ok, r = pcall(IsItemInRange, id, unit)
+		-- Some items can only be used on certain kinds of creature and don't answer for others,
+		-- so the one that answered last is asked first but the rest are still tried.
+		local preferred = step.item
+		if preferred then
+			local ok, r = pcall(IsItemInRange, preferred, unit)
 			if ok then
 				r = ToBool(r)
-				if r ~= nil then
-					step.item = id -- remember the one that works
-					return r
+				if r ~= nil then return r end
+			end
+		end
+		for _, id in ipairs(step.items) do
+			if id ~= preferred then
+				local ok, r = pcall(IsItemInRange, id, unit)
+				if ok then
+					r = ToBool(r)
+					if r ~= nil then
+						step.item = id
+						return r
+					end
 				end
 			end
 		end
@@ -230,21 +336,55 @@ local function RunStep(step, unit)
 	end
 end
 
--- Returns the tightest bracket (lo, hi] the ladder can put the unit in. hi is nil if no step
--- reaches the unit.
-function Range:Bracket(unit)
-	local lo, hi = 0, nil
-	for i = 1, #self.ladder do
-		local step = self.ladder[i]
-		local r = RunStep(step, unit)
+-- Asks the steps from the shortest up. Returns the bracket (lo, hi] and the indexes of the
+-- steps that set it: the last one that said "out" and the first one that said "in".
+local function ScanLadder(ladder, unit)
+	local lo, hi, iLo, iHi = 0, nil, nil, nil
+	for i = 1, #ladder do
+		local r = RunStep(ladder[i], unit)
 		if r == true then
-			hi = step.yards
+			hi, iHi = ladder[i].yards, i
 			break
 		elseif r == false then
-			lo = step.yards
+			lo, iLo = ladder[i].yards, i
 		end
 	end
+	return lo, hi, iLo, iHi
+end
+
+-- A full scan of the ladder now and then; in between only the two steps either side of the
+-- unit are asked, which is enough to see it leave its bracket. That keeps per-frame checks cheap.
+local FULL_SCAN_INTERVAL = 0.25
+
+-- Returns the tightest bracket (lo, hi] the ladder can put the unit in. hi is nil if no step
+-- reaches the unit. memo (optional) caches the bracket between frames.
+function Range:Bracket(unit, memo)
+	local ladder = self.ladder
+	local now = self.now or GetTime()
+	if memo and memo.ladder == ladder and memo.scanAt and now - memo.scanAt < FULL_SCAN_INTERVAL then
+		local iLo, iHi = memo.iLo, memo.iHi
+		if (not iLo or RunStep(ladder[iLo], unit) == false) and (not iHi or RunStep(ladder[iHi], unit) == true) then
+			memo.bracketAt = now
+			return memo.bLo, memo.bHi
+		end
+	end
+	local lo, hi, iLo, iHi = ScanLadder(ladder, unit)
+	if memo then
+		memo.ladder, memo.scanAt, memo.bracketAt = ladder, now, now
+		memo.iLo, memo.iHi, memo.bLo, memo.bHi = iLo, iHi, lo, hi
+	end
 	return lo, hi
+end
+
+-- One line for /inshot ladder: what every step says about the unit right now.
+function Range:DescribeLadder(unit)
+	local parts = {}
+	for _, step in ipairs(self.ladder or {}) do
+		local r = RunStep(step, unit)
+		local kind = step.spell and "s" or step.items and "i" or "d"
+		parts[#parts + 1] = ("%s%s:%s"):format(step.yards, kind, r == true and "in" or r == false and "out" or "-")
+	end
+	return table.concat(parts, " ")
 end
 
 function Range:DescribeDistanceSource()
@@ -291,22 +431,31 @@ local REACH = 3
 local CLOSING_FADE = 1.5     -- seconds
 local CLOSING_DEADBAND = 0.6 -- yards of disagreement put down to noise rather than unit movement
 local CLOSING_MAX = 12       -- yards per second
+-- A unit that crosses a step while the player stands still must be moving itself. Until a second
+-- crossing measures its speed, assume a typical run speed so the estimate doesn't sit frozen.
+local CLOSING_SEED = 7       -- yards per second
+local STILL_AFTER = 0.3      -- seconds without moving before the player counts as standing still
 
 function Range:BeginTick()
 	self.now = GetTime()
 	local ok, x, y, _, map = pcall(UnitPosition, "player")
 	if ok and not (issecret(x) or issecret(y) or issecret(map)) and x and y then
+		local lx, ly = self.px, self.py
+		if not lx or (x - lx) * (x - lx) + (y - ly) * (y - ly) > 1e-4 then self.movedAt = self.now end
 		self.px, self.py, self.map = x, y, map
 	else
 		self.px, self.py, self.map = nil, nil, nil
 	end
 	local facing = GetPlayerFacing and GetPlayerFacing()
 	self.facing = (facing and not issecret(facing)) and facing or nil
+	-- Ammo is re-read every tick (a handful of cheap inventory lookups), so the warning appears
+	-- with the next marker update after the last shot, whatever events this client sends.
+	if self.ammoKind then self:CheckAmmo() end
 end
 
 local function ResetModel(memo)
 	memo.tx, memo.ty, memo.lo, memo.hi, memo.px, memo.py = nil, nil, nil, nil, nil, nil
-	memo.closing, memo.crossedAt = nil, nil
+	memo.closing, memo.crossedAt, memo.scanAt = nil, nil, nil
 	if memo.crossings then wipe(memo.crossings) end
 end
 Range.ResetModel = ResetModel
@@ -361,7 +510,7 @@ end
 
 -- Remember a crossing at (x, y) of a step `step` yards out. (mx, my) is how the player moved over
 -- the crossing and `sign` is +1 if the unit got closer, -1 if it got further away.
-local function AddCrossing(memo, x, y, step, mx, my, sign, now, facing)
+local function AddCrossing(memo, x, y, step, mx, my, sign, now, facing, still)
 	local list = memo.crossings
 	if not list then
 		list = {}
@@ -369,7 +518,9 @@ local function AddCrossing(memo, x, y, step, mx, my, sign, now, facing)
 	end
 	-- Compare where the model expected the unit with the step it actually crossed: a consistent
 	-- difference means the unit is moving on its own.
-	if memo.tx and memo.crossedAt then
+	if not memo.crossedAt then
+		memo.closing = still and sign * CLOSING_SEED or nil
+	elseif memo.tx then
 		local elapsed = now - memo.crossedAt
 		if elapsed > 0.15 and elapsed < 4 then
 			local miss = ModelDistance(memo, x, y, now) - step
@@ -434,7 +585,8 @@ function Range:Track(memo, lo, hi)
 		end
 		if r then
 			local lastX, lastY = memo.px, memo.py
-			AddCrossing(memo, (px + lastX) / 2, (py + lastY) / 2, r, px - lastX, py - lastY, sign, self.now, self.facing)
+			local still = self.now - (self.movedAt or 0) > STILL_AFTER
+			AddCrossing(memo, (px + lastX) / 2, (py + lastY) / 2, r, px - lastX, py - lastY, sign, self.now, self.facing, still)
 		end
 	end
 	memo.lo, memo.hi, memo.px, memo.py = lo, hi, px, py
@@ -470,12 +622,66 @@ function Range:Track(memo, lo, hi)
 end
 
 ---------------------------------------------------------------------------
+-- Melee mode
+---------------------------------------------------------------------------
+-- A warrior or rogue only throws or shoots at things well clear of melee, so in melee mode the
+-- marker is only for the target and hides while it is within about 10 yards.
+local NEAR_YARDS = 10
+
+function Range:IsMeleeClass()
+	return self.meleeSpells ~= nil
+end
+
+function Range:MeleeMode()
+	return self.meleeSpells ~= nil and ns.db and ns.db.meleeMode
+end
+
+local function MeleeInRange(spells, unit)
+	for _, id in ipairs(spells) do
+		local r = ToBool(IsSpellInRange(id, unit))
+		if r == nil then
+			local info = GetSpellInfo(id)
+			if info and info.name then r = ToBool(IsSpellInRange(info.name, unit)) end
+		end
+		if r ~= nil then return r end
+	end
+	return nil
+end
+
+-- True when the unit is in melee range or within NEAR_YARDS: the melee ability's range check,
+-- then any range step of 10 yards or less, then the exact distance where the client gives one.
+function Range:IsNear(unit)
+	if self.meleeSpells and MeleeInRange(self.meleeSpells, unit) then return true end
+	for _, step in ipairs(self.ladder or {}) do
+		if step.yards > NEAR_YARDS then break end
+		if RunStep(step, unit) == true then return true end
+	end
+	local dist = self:ExactDistance(unit)
+	if dist then return dist - REACH <= NEAR_YARDS end
+	return false
+end
+
+---------------------------------------------------------------------------
 -- Evaluate one unit
 ---------------------------------------------------------------------------
 -- memo is a small per-marker table that keeps the unit's model between updates.
 -- Returns state (ns.STATE_*) or nil, and approach progress 0..1 or nil.
+-- A unit that hasn't been looked at for this long starts over: it may have moved meanwhile, and
+-- comparing against where the player stood back then would invent a crossing.
+local STALE_AFTER = 0.5
+
 function Range:Evaluate(unit, memo)
 	if not self.spellID then return nil end
+	local melee = self:MeleeMode()
+	-- Close in, the marker is noise for a melee class. Skipping the unit lets its model go stale,
+	-- so it starts fresh once the unit is back out.
+	if melee and self:IsNear(unit) then return nil end
+	local now = self.now or GetTime()
+	if memo.seenAt and now - memo.seenAt > STALE_AFTER then
+		ResetModel(memo)
+		memo.state = nil
+	end
+	memo.seenAt = now
 	local inRange = self:CheckShot(unit)
 	if inRange == nil then
 		ResetModel(memo)
@@ -497,6 +703,7 @@ function Range:Evaluate(unit, memo)
 			self.exactSeen = true
 			if self.minRange > 0 and dist < maxRange then
 				memo.state = ns.STATE_CLOSE
+				if melee then return nil end -- too close to shoot: same as melee range here
 				return ns.STATE_CLOSE
 			end
 			if memo.state == ns.STATE_IN then memo.edge = dist end
@@ -506,7 +713,7 @@ function Range:Evaluate(unit, memo)
 			return ns.STATE_OUT
 		end
 
-		lo, hi = self:Bracket(unit)
+		lo, hi = self:Bracket(unit, memo)
 		if hi and hi < maxRange then
 			if self.minRange > 0 then
 				-- Something shorter than the shot reaches the unit, yet the shot doesn't: dead zone.
@@ -522,6 +729,7 @@ function Range:Evaluate(unit, memo)
 
 	local d = self:Track(memo, lo, hi)
 	memo.state = state
+	if melee and state == ns.STATE_CLOSE then return nil end
 	if state ~= ns.STATE_OUT or not d or d > maxRange + band then return state end
 	return state, max(0, min(1, 1 - (d - maxRange) / band))
 end

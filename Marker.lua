@@ -9,7 +9,12 @@ local min, abs = math.min, math.abs
 
 local BASE_SIZE = 16
 local RING_SCALE = 1.9
-local EASE_RATE = 14 -- how quickly the ring and distance colours catch up with a new reading (per second)
+local AMMO_SCALE = 0.65 -- out-of-ammo badge, relative to the marker
+-- The ring follows each frame's reading exactly. Only a sudden jump (a range step correcting the
+-- estimate) glides, at GLIDE_RATE per second, so the ring never snaps.
+local GLIDE_RATE = 20
+local JUMP = 0.04       -- progress per frame treated as normal movement...
+local JUMP_SPEED = 2    -- ...plus this much per second of frame time (2/s is 16 yd/s at 8 yd)
 
 -- First atlas in each list that exists on this client is used.
 local ATLAS = {
@@ -47,7 +52,7 @@ local TINT_OUT = { 0.85, 0.15, 0.15 }
 local TINT_CLOSE = { 1, 0.55, 0.1 }
 
 -- Distance colours for the Tinted Crosshair and Gradient Orb styles: red out of range, shading
--- to yellow over the approach ring's last 5 yards, green in range, orange inside the minimum range.
+-- to yellow over the approach ring's last 8 yards, green in range, orange inside the minimum range.
 local DIST_RED = { 0.95, 0.18, 0.12 }
 local DIST_YELLOW = { 1, 0.85, 0.1 }
 local DIST_GREEN = { 0.3, 0.95, 0.3 }
@@ -73,18 +78,6 @@ local function UsesDistanceColor(style)
 end
 
 local MarkerMixin = {}
-
--- Eases the approach value towards the latest reading every frame, so 20-per-second range
--- readings turn into continuous motion of the ring and the distance colours.
-local function Ease(self, elapsed)
-	local goal, value = self.goal, self.value
-	if not goal or value == goal then return end
-	value = value + (goal - value) * min(1, elapsed * EASE_RATE)
-	if abs(goal - value) < 0.002 then value = goal end
-	self.value = value
-	if self.Ring:IsShown() then self.Ring:SetRadialProgressBarPercent(value) end
-	if self.distanceColor then self:ApplyDistanceColor() end
-end
 
 function Marker.Create(parent, baseSize)
 	local f = CreateFrame("Frame", nil, parent)
@@ -128,6 +121,26 @@ function Marker.Create(parent, baseSize)
 	f.Cross = f:CreateTexture(nil, "ARTWORK")
 	f.Cross:SetPoint("CENTER")
 
+	-- Out-of-ammo badge in the bottom-right corner: the ammo the shot needs, greyed out and
+	-- tinted red like an action button you can't use.
+	f.AmmoIcon = f:CreateTexture(nil, "OVERLAY", nil, 2)
+	f.AmmoIcon:SetPoint("CENTER", f, "BOTTOMRIGHT", -1, 1)
+	f.AmmoIcon:SetDesaturated(true)
+	f.AmmoIcon:SetVertexColor(TINT_OUT[1], TINT_OUT[2], TINT_OUT[3])
+	if maskName then
+		f.AmmoMask = f:CreateMaskTexture()
+		f.AmmoMask:SetAtlas(maskName)
+		f.AmmoMask:SetAllPoints(f.AmmoIcon)
+		f.AmmoIcon:AddMaskTexture(f.AmmoMask)
+	end
+	f.AmmoBorder = f:CreateTexture(nil, "OVERLAY", nil, 3)
+	f.AmmoBorder:SetPoint("CENTER", f.AmmoIcon)
+	f.hasAmmoBorder = SetAtlasOrHide(f.AmmoBorder, "iconBorder")
+	f.AmmoBorder:SetDesaturated(true)
+	f.AmmoBorder:SetVertexColor(TINT_OUT[1], TINT_OUT[2], TINT_OUT[3])
+	f.AmmoIcon:Hide()
+	f.AmmoBorder:Hide()
+
 	-- Brief pop when a unit comes into range.
 	f.Pop = f:CreateAnimationGroup()
 	local grow = f.Pop:CreateAnimation("Scale")
@@ -136,7 +149,6 @@ function Marker.Create(parent, baseSize)
 	grow:SetDuration(0.25)
 	grow:SetSmoothing("OUT")
 
-	f:SetScript("OnUpdate", Ease)
 	f:ApplySettings()
 	return f
 end
@@ -164,6 +176,9 @@ function MarkerMixin:ApplySettings()
 	self.IconBorder:SetDesaturated(false)
 	self.IconBorder:SetVertexColor(1, 1, 1)
 	self.Cross:SetSize(size * 1.5, size * 1.5)
+	local ammoSize = size * AMMO_SCALE
+	self.AmmoIcon:SetSize(ammoSize, ammoSize)
+	self.AmmoBorder:SetSize(ammoSize * 1.45, ammoSize * 1.45)
 	self.Cross:SetDesaturated(style == ns.STYLE_CROSSHAIR_TINT)
 	if style == ns.STYLE_ICON then
 		self.Icon:SetTexture(ns.Range.icon or 136243) -- question mark until the shot is known
@@ -208,6 +223,18 @@ function MarkerMixin:SetLook(state)
 	self:SetAlpha(state == ns.STATE_IN and 1 or 0.85)
 end
 
+-- Shows the out-of-ammo badge while the shot's weapon has nothing to fire.
+function MarkerMixin:UpdateAmmo()
+	local Range = ns.Range
+	local show = ns.db.ammoWarning and Range.ammo ~= nil
+	if show and self.shownAmmoIcon ~= Range.ammoIcon then
+		self.shownAmmoIcon = Range.ammoIcon
+		self.AmmoIcon:SetTexture(Range.ammoIcon)
+	end
+	self.AmmoIcon:SetShown(show)
+	self.AmmoBorder:SetShown(show and self.hasAmmoBorder)
+end
+
 -- state: ns.STATE_* or nil to hide. progress: 0..1 approach progress, or nil.
 function MarkerMixin:Render(state, progress)
 	local db = ns.db
@@ -216,19 +243,30 @@ function MarkerMixin:Render(state, progress)
 	if state == nil or (state ~= ns.STATE_IN and not db.showOutOfRange and not showRing) then
 		self:Hide()
 		self.state = nil
-		self.goal, self.value = nil, nil
+		self.value = nil
 		return
 	end
 
-	-- The eased approach value drives both the ring fill and the distance colours.
+	-- The approach value drives both the ring fill and the distance colours.
+	local now = GetTime()
 	if near then
-		if self.goal == nil or not self:IsShown() then
-			self.value = progress -- appearing: start at the reading instead of sweeping up from empty
+		local value = self.value
+		if value == nil or not self:IsShown() then
+			value = progress -- appearing: start at the reading instead of sweeping up from empty
+		else
+			local dt = min(0.1, now - (self.renderedAt or now))
+			local diff = progress - value
+			if abs(diff) <= JUMP + dt * JUMP_SPEED then
+				value = progress
+			else
+				value = value + diff * min(1, dt * GLIDE_RATE)
+			end
 		end
-		self.goal = progress
+		self.value = value
 	else
-		self.goal, self.value = nil, nil
+		self.value = nil
 	end
+	self.renderedAt = now
 
 	if state ~= self.state then
 		if state == ns.STATE_IN and self.state ~= nil and self:IsShown() then self.Pop:Restart() end
@@ -239,12 +277,13 @@ function MarkerMixin:Render(state, progress)
 	end
 
 	if showRing then
-		if not self.Ring:IsShown() then self.Ring:SetRadialProgressBarPercent(self.value) end
+		self.Ring:SetRadialProgressBarPercent(self.value)
 		self.Ring:Show()
 		self.RingBack:Show()
 	else
 		self.Ring:Hide()
 		self.RingBack:Hide()
 	end
+	self:UpdateAmmo()
 	self:Show()
 end

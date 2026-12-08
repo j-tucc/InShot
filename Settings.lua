@@ -30,6 +30,7 @@ function SettingsPanel:Register()
 
 	local function OnChanged()
 		ns.Refresh()
+		ns.Ammo:SettingsChanged()
 	end
 
 	local function AddSetting(key, varType, name)
@@ -47,6 +48,8 @@ function SettingsPanel:Register()
 		{ ns.SHOW_ALL, L.SHOW_ON_ALL, L.SHOW_ON_ALL_TOOLTIP },
 		{ ns.SHOW_NONE, L.SHOW_ON_NONE, L.SHOW_ON_NONE_TOOLTIP },
 	}), L.SHOW_ON_TOOLTIP)
+
+	Settings.CreateCheckbox(category, AddSetting("meleeMode", Settings.VarType.Boolean, L.MELEE_MODE), L.MELEE_MODE_TOOLTIP)
 
 	Settings.CreateCheckbox(category, AddSetting("targetFrame", Settings.VarType.Boolean, L.TARGET_FRAME), L.TARGET_FRAME_TOOLTIP)
 
@@ -76,6 +79,35 @@ function SettingsPanel:Register()
 	layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.SECTION_APPROACH))
 
 	Settings.CreateCheckbox(category, AddSetting("approachRing", Settings.VarType.Boolean, L.APPROACH_RING), ApproachTooltip)
+
+	layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.SECTION_AMMO))
+
+	Settings.CreateCheckbox(category, AddSetting("ammoWarning", Settings.VarType.Boolean, L.AMMO_WARNING), L.AMMO_WARNING_TOOLTIP)
+
+	Settings.CreateDropdown(category, AddSetting("lowAmmoReminder", Settings.VarType.Number, L.LOW_AMMO_REMINDER), DropdownOptions({
+		{ ns.REMIND_BOTH, L.REMIND_BOTH },
+		{ ns.REMIND_CHAT, L.REMIND_CHAT },
+		{ ns.REMIND_SCREEN, L.REMIND_SCREEN },
+		{ ns.REMIND_OFF, L.REMIND_OFF },
+	}), L.LOW_AMMO_REMINDER_TOOLTIP)
+
+	do
+		local options = Settings.CreateSliderOptions(50, 1000, 50)
+		options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(value)
+			return tostring(math.floor(value + 0.5))
+		end)
+		Settings.CreateSlider(category, AddSetting("lowAmmoThreshold", Settings.VarType.Number, L.LOW_AMMO_THRESHOLD), options, L.LOW_AMMO_THRESHOLD_TOOLTIP)
+	end
+
+	do
+		local options = Settings.CreateSliderOptions(10, 500, 10)
+		options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(value)
+			return tostring(math.floor(value + 0.5))
+		end)
+		Settings.CreateSlider(category, AddSetting("meleeAmmoThreshold", Settings.VarType.Number, L.MELEE_AMMO_THRESHOLD), options, L.MELEE_AMMO_THRESHOLD_TOOLTIP)
+	end
+
+	Settings.CreateCheckbox(category, AddSetting("cityReminder", Settings.VarType.Boolean, L.CITY_REMINDER), L.CITY_REMINDER_TOOLTIP)
 
 	Settings.RegisterAddOnCategory(category)
 end

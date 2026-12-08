@@ -22,16 +22,28 @@ ns.STATE_IN = 1
 ns.STATE_OUT = 2
 ns.STATE_CLOSE = 3 -- inside the shot's minimum range (the hunter dead zone)
 
-ns.APPROACH_YARDS = 5
+ns.APPROACH_YARDS = 8
+
+-- Low ammo reminder: where it shows.
+ns.REMIND_OFF = 1
+ns.REMIND_CHAT = 2
+ns.REMIND_SCREEN = 3
+ns.REMIND_BOTH = 4
 
 ns.defaults = {
 	showOn = ns.SHOW_SMART,
+	meleeMode = true,
 	targetFrame = true,
 	showOutOfRange = true,
 	style = ns.STYLE_ICON,
 	position = ns.POS_TOP,
 	scale = 1.0,
 	approachRing = true,
+	ammoWarning = true,
+	lowAmmoReminder = ns.REMIND_BOTH,
+	lowAmmoThreshold = 200,
+	meleeAmmoThreshold = 50, -- warriors and rogues shoot far less
+	cityReminder = true,
 }
 
 -- Some unit APIs on modern clients can hand addon code "secret" values that can't be compared.
@@ -62,14 +74,9 @@ end)
 ---------------------------------------------------------------------------
 -- Update loop
 ---------------------------------------------------------------------------
--- Range checks run 20 times a second; the approach ring eases between readings every frame.
-local UPDATE_INTERVAL = 0.05
-local elapsed = 0
-
-local function OnUpdate(_, dt)
-	elapsed = elapsed + dt
-	if elapsed < UPDATE_INTERVAL then return end
-	elapsed = 0
+-- Range checks and the approach ring update every frame. Between full scans of the range ladder
+-- only the two steps either side of each unit are asked, so this stays cheap.
+local function OnUpdate()
 	ns.Range:BeginTick()
 	ns.Nameplates:Update()
 	ns.TargetMarker:Update()
@@ -80,7 +87,7 @@ function ns.Refresh()
 	if not ns.db then return end
 	ns.Nameplates:Refresh()
 	ns.TargetMarker:Refresh()
-	OnUpdate(nil, UPDATE_INTERVAL)
+	OnUpdate()
 end
 
 ---------------------------------------------------------------------------
@@ -130,6 +137,17 @@ SlashCmdList.INSHOT = function(msg)
 			Print(L.STATUS_NONE)
 		end
 		Print(L.STATUS_DISTANCE:format(r:DescribeDistanceSource()))
+		if r:MeleeMode() then Print(L.STATUS_MELEE) end
+		local ammo = r:DescribeAmmo()
+		if ammo then Print(ammo) end
+	elseif msg == "ammo" then
+		ns.Ammo:Preview()
+	elseif msg == "ladder" then
+		if UnitExists("target") then
+			Print(L.STATUS_LADDER:format(ns.Range:DescribeLadder("target")))
+		else
+			Print(L.STATUS_NO_TARGET)
+		end
 	elseif msg == "help" then
 		Print(L.SLASH_HELP)
 	else
