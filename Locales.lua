@@ -26,6 +26,9 @@ L.SHOW_ON_NONE_TOOLTIP = "No nameplate markers. The target frame marker has its 
 L.MELEE_MODE = "Melee Mode (Warriors and Rogues)"
 L.MELEE_MODE_TOOLTIP = "On a warrior or rogue, only your target gets a marker, on its nameplate and the target frame, and only while it is more than about 10 yards away, well clear of melee range. Other classes aren't affected."
 
+L.AOE_MODE = "Arcane Explosion Range (Mages)"
+L.AOE_MODE_TOOLTIP = "On a mage who knows Arcane Explosion, a unit's marker switches to Arcane Explosion range once the unit is within about 15 yards. It shows the Arcane Explosion icon, tinted red while the ring fills over the last 5 yards, and lights up once the unit is inside the 10-yard blast. Further out it goes back to your shot's range."
+
 L.TARGET_FRAME = "Target Frame Marker"
 L.TARGET_FRAME_TOOLTIP = "Show the marker on the target frame portrait as well."
 
@@ -78,6 +81,7 @@ L.NO_SHOT = "InShot: your class or equipped weapon has no ranged shot to measure
 L.STATUS_SPELL = "Range spell: %s (%s yd)"
 L.STATUS_NONE = "Range spell: none"
 L.STATUS_DISTANCE = "Distance source: %s"
+L.STATUS_AOE = "Arcane Explosion mode: on. Within about 15 yards, markers show whether a unit is inside the 10-yard blast."
 L.STATUS_MELEE = "Melee mode: on. Only your target is marked, and only beyond about 10 yards."
 L.STATUS_AMMO = "Ammo (%s): %s"
 L.AMMO_ARROWS = "arrows"

@@ -51,6 +51,8 @@ function SettingsPanel:Register()
 
 	Settings.CreateCheckbox(category, AddSetting("meleeMode", Settings.VarType.Boolean, L.MELEE_MODE), L.MELEE_MODE_TOOLTIP)
 
+	Settings.CreateCheckbox(category, AddSetting("aoeMode", Settings.VarType.Boolean, L.AOE_MODE), L.AOE_MODE_TOOLTIP)
+
 	Settings.CreateCheckbox(category, AddSetting("targetFrame", Settings.VarType.Boolean, L.TARGET_FRAME), L.TARGET_FRAME_TOOLTIP)
 
 	Settings.CreateCheckbox(category, AddSetting("showOutOfRange", Settings.VarType.Boolean, L.SHOW_OUT_OF_RANGE), L.SHOW_OUT_OF_RANGE_TOOLTIP)

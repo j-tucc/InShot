@@ -33,6 +33,7 @@ ns.REMIND_BOTH = 4
 ns.defaults = {
 	showOn = ns.SHOW_SMART,
 	meleeMode = true,
+	aoeMode = true,
 	targetFrame = true,
 	showOutOfRange = true,
 	style = ns.STYLE_ICON,
@@ -138,6 +139,7 @@ SlashCmdList.INSHOT = function(msg)
 		end
 		Print(L.STATUS_DISTANCE:format(r:DescribeDistanceSource()))
 		if r:MeleeMode() then Print(L.STATUS_MELEE) end
+		if r:AoeMode() then Print(L.STATUS_AOE) end
 		local ammo = r:DescribeAmmo()
 		if ammo then Print(ammo) end
 	elseif msg == "ammo" then

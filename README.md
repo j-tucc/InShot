@@ -23,12 +23,14 @@ InShot puts a small marker above enemy nameplates and on the target frame portra
   - **Hostile Units**
   - **All Attackable Units**
   - **None**
+- **Arcane Explosion range** for mages (on by default, once you know the spell). Within about 15 yards a unit's marker switches from your shot's range to Arcane Explosion's: it shows the Arcane Explosion icon, red while the ring fills over the last 5 yards, and lights up once the unit is inside the 10-yard blast. It needs the game's 10-yard range check to answer for that unit; where it doesn't, the marker keeps showing your shot's range.
 - **Melee Mode** for warriors and rogues (on by default). On those classes only your target gets a marker, and only while it is more than about 10 yards away, well clear of melee range. In melee range the marker hides. Other classes aren't affected.
 - **Out of Ammo Warning.** If your shot fires a bow, gun or crossbow and you have no ammo left, or the ammo slot holds the wrong kind (arrows for a gun, bullets for a bow or crossbow), markers get a small red ammo badge in the corner. The range colours keep working underneath it.
 - **Low Ammo Reminder.** It counts the arrows or bullets your weapon fires across all your bags and quivers. When the count drops below a threshold (200 by default, or 50 on warriors and rogues, who use far less), and again if it runs out, you get a message in your chat window, in the middle of the screen, or both. Only you see it: InShot never sends anything to chat channels or other players. Each time you walk into Stormwind, Ironforge, Darnassus, Orgrimmar, Thunder Bluff or Undercity while low, it reminds you to stock up there. Each reminder fires once and comes back after you restock and run low again.
 - **Approach Ring.** When a unit is out of range but within 8 yards of it, a radial ring fills as you approach. It is full at shot range. See [How the approach ring measures distance](#how-the-approach-ring-measures-distance).
 - **Settings tab** in Options > AddOns > InShot, built with the game's own Settings controls:
   - melee mode on/off
+  - Arcane Explosion range on/off
   - marker style and size
   - nameplate position: above the name (default), or left or right of the health bar
   - target frame marker on/off
@@ -44,7 +46,7 @@ Type `/inshot` to open the settings. `/inshot status` prints which spell InShot 
 | --- | --- |
 | Hunter | Auto Shot |
 | Warrior, Rogue | Shoot Bow / Gun / Crossbow, or Throw, depending on the equipped ranged weapon. Melee Mode uses Heroic Strike or Sinister Strike (or Attack) to tell when you're in melee range |
-| Priest, Mage, Warlock | Wand Shoot. Without a wand: Smite, Fireball or Shadow Bolt |
+| Priest, Mage, Warlock | Wand Shoot. Without a wand: Smite, Fireball or Shadow Bolt. Mages switch to Arcane Explosion's 10-yard radius within 15 yards |
 | Druid, Shaman | Wrath or Lightning Bolt |
 | Paladin | No ranged shot, so InShot stays idle |
 

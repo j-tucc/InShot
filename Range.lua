@@ -50,6 +50,20 @@ local MELEE_SPELLS = {
 	ROGUE = { 1752, 6603 },  -- Sinister Strike, Attack
 }
 
+-- Arcane Explosion (ranks 1-6) hits everything within 10 yards of the mage. Inside 15 yards a
+-- mage's markers switch from the shot's range to that.
+local AOE_SPELLS = {
+	MAGE = { 1449, 8437, 8438, 8439, 10201, 10202 },
+}
+local AOE_YARDS = 10
+local AOE_WATCH = 15
+
+local function Knows(id)
+	if C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(id) then return true end
+	if IsPlayerSpell and IsPlayerSpell(id) then return true end
+	return false
+end
+
 local RANGED_SLOTS = { INVSLOT_RANGED or 18, INVSLOT_MAINHAND or 16, INVSLOT_OFFHAND or 17 }
 
 -- Items whose use effect has a fixed range. The game's item range check then works as an extra
@@ -194,6 +208,18 @@ function Range:Update()
 	end
 	local _, class = UnitClass("player")
 	self.meleeSpells = MELEE_SPELLS[class]
+	-- The highest rank of Arcane Explosion the mage knows, if any.
+	self.aoeSpell, self.aoeIcon = nil, nil
+	local aoe = self.spellID and AOE_SPELLS[class]
+	if aoe then
+		for i = #aoe, 1, -1 do
+			if Knows(aoe[i]) then
+				local aoeInfo = GetSpellInfo(aoe[i])
+				self.aoeSpell, self.aoeIcon = aoe[i], aoeInfo and aoeInfo.iconID
+				break
+			end
+		end
+	end
 	-- With a bow, gun or crossbow equipped the shot is always Auto Shot or that weapon's Shoot.
 	self.ammoKind = self.spellID and AmmoKind() or nil
 	self:CheckAmmo()
@@ -670,6 +696,44 @@ end
 -- comparing against where the player stood back then would invent a crossing.
 local STALE_AFTER = 0.5
 
+function Range:AoeMode()
+	return self.aoeSpell ~= nil and ns.db and ns.db.aoeMode
+end
+
+-- Arcane Explosion range for a unit the shot already reaches: STATE_IN within 10 yards, or
+-- STATE_OUT plus ring progress between 10 and 15 yards; nil beyond 15 yards or when the range
+-- checks can't tell. It keeps its own model (memo.aoe), fed while the unit is in shot range, so
+-- the ring has crossings to work from by the time the unit is close.
+function Range:EvaluateAoe(unit, memo)
+	local now = self.now or GetTime()
+	local m = memo.aoe
+	if not m then
+		m = {}
+		memo.aoe = m
+	end
+	if m.seenAt and now - m.seenAt > STALE_AFTER then ResetModel(m) end
+	m.seenAt = now
+	local band = AOE_WATCH - AOE_YARDS
+
+	local dist = self:ExactDistance(unit)
+	if dist then
+		local d = dist - REACH
+		if d <= AOE_YARDS then return ns.STATE_IN end
+		if d < AOE_WATCH then return ns.STATE_OUT, 1 - (d - AOE_YARDS) / band end
+		return nil
+	end
+
+	local lo, hi = self:Bracket(unit, m)
+	local d = self:Track(m, lo, hi)
+	if hi and hi <= AOE_YARDS then return ns.STATE_IN end
+	if lo < AOE_YARDS then return nil end -- no answer from the 10-yard step
+	local within = (hi and hi <= AOE_WATCH) or (lo < AOE_WATCH and d and d < AOE_WATCH)
+	if not within then return nil end
+	return ns.STATE_OUT, max(0, min(1, 1 - ((d or AOE_WATCH) - AOE_YARDS) / band))
+end
+
+-- Returns state, approach progress, and true when the state is Arcane Explosion range rather
+-- than the shot's.
 function Range:Evaluate(unit, memo)
 	if not self.spellID then return nil end
 	local melee = self:MeleeMode()
@@ -694,6 +758,13 @@ function Range:Evaluate(unit, memo)
 	local state, lo, hi
 
 	if inRange then
+		if self:AoeMode() then
+			local aoeState, aoeProgress = self:EvaluateAoe(unit, memo)
+			if aoeState then
+				memo.state = ns.STATE_IN
+				return aoeState, aoeProgress, true
+			end
+		end
 		state, lo, hi = ns.STATE_IN, self.minRange, maxRange
 	else
 		local dist = self:ExactDistance(unit)

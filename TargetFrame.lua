@@ -31,8 +31,8 @@ function TargetMarker:Update()
 	local marker = self.marker
 	if not marker then return end
 	if ns.db.targetFrame and UnitExists("target") and ns.Filter:ShouldShow("target", true, ns.SHOW_TARGET) then
-		local state, progress = ns.Range:Evaluate("target", marker.memo)
-		marker:Render(state, progress)
+		local state, progress, aoe = ns.Range:Evaluate("target", marker.memo)
+		marker:Render(state, progress, aoe)
 	else
 		marker:Hide()
 		marker.state = nil

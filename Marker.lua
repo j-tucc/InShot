@@ -180,12 +180,19 @@ function MarkerMixin:ApplySettings()
 	self.AmmoIcon:SetSize(ammoSize, ammoSize)
 	self.AmmoBorder:SetSize(ammoSize * 1.45, ammoSize * 1.45)
 	self.Cross:SetDesaturated(style == ns.STYLE_CROSSHAIR_TINT)
-	if style == ns.STYLE_ICON then
-		self.Icon:SetTexture(ns.Range.icon or 136243) -- question mark until the shot is known
-	elseif style == ns.STYLE_CROSSHAIR_TINT then
+	self:UpdateIcon()
+	if style == ns.STYLE_CROSSHAIR_TINT then
 		SetAtlasOrHide(self.Cross, "crossIn")
 	end
 	self.state = nil -- force the next Render to restyle
+end
+
+-- The shot's icon, or Arcane Explosion's while the marker shows that range instead.
+function MarkerMixin:UpdateIcon()
+	if self.style ~= ns.STYLE_ICON then return end
+	local Range = ns.Range
+	local icon = self.aoe and Range.aoeIcon or Range.icon
+	self.Icon:SetTexture(icon or 136243) -- question mark until the shot is known
 end
 
 function MarkerMixin:ResetMemo()
@@ -235,9 +242,19 @@ function MarkerMixin:UpdateAmmo()
 	self.AmmoBorder:SetShown(show and self.hasAmmoBorder)
 end
 
--- state: ns.STATE_* or nil to hide. progress: 0..1 approach progress, or nil.
-function MarkerMixin:Render(state, progress)
+-- state: ns.STATE_* or nil to hide. progress: 0..1 approach progress, or nil. aoe: true when
+-- the state is Arcane Explosion range rather than the shot's.
+function MarkerMixin:Render(state, progress, aoe)
 	local db = ns.db
+	aoe = aoe or false
+	if aoe ~= self.aoe then
+		-- Switching between the shot and Arcane Explosion: new icon, fresh look, and the ring
+		-- starts at the new reading instead of gliding over from the other range.
+		self.aoe = aoe
+		self:UpdateIcon()
+		self.state = nil
+		self.value = nil
+	end
 	local near = state == ns.STATE_OUT and progress ~= nil
 	local showRing = near and db.approachRing and self.hasRing
 	if state == nil or (state ~= ns.STATE_IN and not db.showOutOfRange and not showRing) then

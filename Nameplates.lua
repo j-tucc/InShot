@@ -110,8 +110,8 @@ function Nameplates:Update()
 		end
 		local shown = false
 		if unitFrame and marker.wanted and Place(marker, unitFrame, db.position) then
-			local state, progress = ns.Range:Evaluate(unit, marker.memo)
-			marker:Render(state, progress)
+			local state, progress, aoe = ns.Range:Evaluate(unit, marker.memo)
+			marker:Render(state, progress, aoe)
 			shown = state ~= nil
 		end
 		if not shown then
